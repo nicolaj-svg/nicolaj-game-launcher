@@ -1,4 +1,6 @@
-# nicolaj▍ Launcher
+# Allet wat man brocht
+
+> nicolaj▍ Launcher
 
 Ein Game-Launcher für alle Spiele an einem Ort – **Steam, Epic Games und Riot Games** (VALORANT, League of Legends, Legends of Runeterra) plus eigene `.exe`-Spiele. Geschrieben in **Rust** (egui), Optik angelehnt an moderne Client-Launcher: rahmenloses Fenster, Spielleiste links, großes Hero-Artwork, eckiger **SPIELEN**-Button. Branding: nicolaj (dunkel, Akzent `#6574ff`).
 
@@ -15,3 +17,6 @@ Ein Game-Launcher für alle Spiele an einem Ort – **Steam, Epic Games und Riot
 cargo build --release
 ```
 Voraussetzung: Rust (MSVC-Toolchain) unter Windows. Ergebnis: `target\release\nicolaj-launcher.exe`
+
+## Download
+Fertige `Allet wat man brocht.exe` unter [Releases](../../releases/latest).

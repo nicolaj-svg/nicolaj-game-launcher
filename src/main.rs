@@ -38,16 +38,22 @@ struct App {
     error: Option<String>,
 }
 
+fn load_icon() -> egui::IconData {
+    let img = image::load_from_memory(include_bytes!("../assets/icon.png")).expect("icon").to_rgba8();
+    egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() }
+}
+
 fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("nicolaj Launcher")
+            .with_title("Allet wat man brocht")
             .with_inner_size([1200.0, 740.0])
             .with_min_inner_size([900.0, 560.0])
-            .with_decorations(false),
+            .with_decorations(false)
+            .with_icon(load_icon()),
         ..Default::default()
     };
-    eframe::run_native("nicolaj Launcher", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    eframe::run_native("Allet wat man brocht", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
 
 impl App {
