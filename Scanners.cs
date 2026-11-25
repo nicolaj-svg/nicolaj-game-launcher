@@ -15,7 +15,7 @@ public static class Scanners
         try { list.AddRange(Riot()); } catch { }
         foreach (var c in s.Custom)
             list.Add(new Game { Id = "custom:" + c.Exe, Name = c.Name, Store = Store.Custom, Target = c.Exe });
-        return list.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        return list.GroupBy(g => g.Id).Select(x => x.First()).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
     // ---------- Steam ----------
@@ -29,18 +29,35 @@ public static class Scanners
             foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
                 libs.Add(Path.Combine(m.Groups[1].Value.Replace(@"\\", @"\"), "steamapps"));
 
-        foreach (var lib in libs.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists))
+        var seen = new HashSet<string>();
+        var cache = Path.Combine(root, "appcache", "librarycache");
+        foreach (var lib in libs.Select(l => Path.GetFullPath(l).TrimEnd('\\', '/')).Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists))
             foreach (var f in Directory.GetFiles(lib, "appmanifest_*.acf"))
             {
                 var t = File.ReadAllText(f);
                 var id = Regex.Match(t, "\"appid\"\\s+\"(\\d+)\"").Groups[1].Value;
                 var name = Regex.Match(t, "\"name\"\\s+\"([^\"]+)\"").Groups[1].Value;
                 if (id == "" || name == "" || id == "228980" || name.StartsWith("Steamworks") || name.StartsWith("Proton") || name.StartsWith("Steam Linux")) continue;
+                if (!seen.Add(id)) continue;
+                var covers = new List<string>();
+                try
+                {
+                    var local = Directory.Exists(cache)
+                        ? Directory.EnumerateFiles(cache, "*library_600x900*", SearchOption.AllDirectories)
+                              .FirstOrDefault(x => Path.GetFileName(x).StartsWith(id + "_") || Path.GetFileName(Path.GetDirectoryName(x)!) == id
+                                  || Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(x)!)!) == id)
+                        : null;
+                    if (local != null) covers.Add(local);
+                }
+                catch { }
+                var cdn = $"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/";
+                covers.Add(cdn + "library_600x900.jpg");
+                covers.Add(cdn + "library_600x900_2x.jpg");
+                covers.Add(cdn + "header.jpg");
                 yield return new Game
                 {
                     Id = "steam:" + id, Name = name, Store = Store.Steam,
-                    Target = "steam://rungameid/" + id,
-                    Cover = $"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/library_600x900.jpg"
+                    Target = "steam://rungameid/" + id, Covers = covers
                 };
             }
     }

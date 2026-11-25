@@ -75,31 +75,57 @@
           </ListBox.ItemContainerStyle>
           <ListBox.ItemTemplate>
             <DataTemplate>
-              <Grid Width="176" Margin="0,0,16,18">
+              <Grid x:Name="Root" Width="176" Margin="0,0,16,18" Background="Transparent">
                 <Button Style="{StaticResource Flat}" Click="Play_Click" Tag="{Binding}">
                   <StackPanel>
-                    <Border x:Name="Card" Height="236" CornerRadius="12" ClipToBounds="True" BorderThickness="1"
-                            BorderBrush="{StaticResource Border}" Background="{StaticResource Surface2}">
+                    <Border x:Name="Card" Height="236" CornerRadius="12" ClipToBounds="True" BorderThickness="1.5"
+                            BorderBrush="{StaticResource Border}" Background="{Binding Tile}" RenderTransformOrigin="0.5,0.5">
+                      <Border.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Border.RenderTransform>
+                      <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.35" Color="Black"/></Border.Effect>
                       <Grid>
-                        <TextBlock Text="{Binding Initial}" FontSize="64" FontWeight="Bold" Foreground="{StaticResource Surface3}"
+                        <TextBlock Text="{Binding Initial}" FontSize="72" FontWeight="Bold" Foreground="#33ffffff"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <Image Source="{Binding Cover}" Stretch="UniformToFill"/>
-                        <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="8" Padding="7,2" CornerRadius="5" Background="#cc0e1014">
+                        <Image Source="{Binding Cover}" Stretch="UniformToFill" ImageFailed="Img_Failed" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Border x:Name="Shade" Opacity="0">
+                          <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                              <GradientStop Color="#00000000" Offset="0.4"/><GradientStop Color="#e60e1014" Offset="1"/>
+                            </LinearGradientBrush>
+                          </Border.Background>
+                        </Border>
+                        <Border x:Name="PlayBtn" Opacity="0" VerticalAlignment="Bottom" Margin="12" Height="36" CornerRadius="9" Background="{StaticResource Accent}">
+                          <TextBlock Text="▶  Spielen" FontWeight="SemiBold" Foreground="White" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <Border VerticalAlignment="Top" HorizontalAlignment="Left" Margin="8" Padding="7,2" CornerRadius="5" Background="#cc0e1014">
                           <TextBlock Text="{Binding StoreLabel}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentText}"/>
                         </Border>
                       </Grid>
                     </Border>
-                    <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="2,8,0,0"/>
-                    <TextBlock Text="{Binding LastText}" FontSize="11" Foreground="{StaticResource Faint}" Margin="2,1,0,0"/>
+                    <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="2,10,0,0" ToolTip="{Binding Name}"/>
+                    <TextBlock Text="{Binding LastText}" FontSize="11" Foreground="{StaticResource Faint}" Margin="2,2,0,0"/>
                   </StackPanel>
                 </Button>
-                <Button Style="{StaticResource Flat}" Click="Fav_Click" Tag="{Binding}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,8,0">
-                  <Border Width="30" Height="30" CornerRadius="15" Background="#aa0e1014">
+                <Button x:Name="FavBtn" Style="{StaticResource Flat}" Click="Fav_Click" Tag="{Binding}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" Opacity="0" ToolTip="Favorit">
+                  <Border Width="30" Height="30" CornerRadius="15" Background="#cc0e1014">
                     <TextBlock Text="{Binding Star}" FontSize="16" Foreground="{StaticResource Accent}"
                                HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0"/>
                   </Border>
                 </Button>
               </Grid>
+              <DataTemplate.Triggers>
+                <Trigger SourceName="Root" Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                  <Setter TargetName="Shade" Property="Opacity" Value="1"/>
+                  <Setter TargetName="PlayBtn" Property="Opacity" Value="1"/>
+                  <Setter TargetName="FavBtn" Property="Opacity" Value="1"/>
+                  <Setter TargetName="Card" Property="RenderTransform">
+                    <Setter.Value><ScaleTransform ScaleX="1.03" ScaleY="1.03"/></Setter.Value>
+                  </Setter>
+                </Trigger>
+                <DataTrigger Binding="{Binding Favorite}" Value="True">
+                  <Setter TargetName="FavBtn" Property="Opacity" Value="1"/>
+                </DataTrigger>
+              </DataTemplate.Triggers>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>

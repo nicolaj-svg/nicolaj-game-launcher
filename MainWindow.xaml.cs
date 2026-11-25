@@ -95,6 +95,11 @@ public partial class MainWindow : Window
         if (_filter == "fav") Refresh();
     }
 
+    void Img_Failed(object sender, ExceptionRoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is Game g) g.NextCover();
+    }
+
     void Rescan_Click(object sender, RoutedEventArgs e) => Rescan();
 
     void AddGame_Click(object sender, RoutedEventArgs e)

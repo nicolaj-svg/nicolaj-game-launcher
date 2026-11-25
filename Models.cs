@@ -14,7 +14,26 @@ public class Game : INotifyPropertyChanged
     /// <summary>URI (steam://, com.epicgames.launcher://) oder Pfad zu einer .exe</summary>
     public string Target { get; init; } = "";
     public string? Args { get; init; }
-    public string? Cover { get; init; }
+    public List<string> Covers { get; init; } = new();
+    int _ci;
+    public string? Cover => _ci < Covers.Count ? Covers[_ci] : null;
+    public bool NextCover() { if (_ci >= Covers.Count) return false; _ci++; Raise(nameof(Cover)); return _ci < Covers.Count; }
+    public System.Windows.Media.Brush Tile
+    {
+        get
+        {
+            var (a, b) = Store switch
+            {
+                Store.Steam => ("#1b2838", "#2f5878"),
+                Store.Epic => ("#1d1f24", "#41454f"),
+                Store.Riot => ("#2a1114", "#8c2a31"),
+                _ => ("#1e2244", "#4a57d6")
+            };
+            var c = System.Windows.Media.ColorConverter.ConvertFromString;
+            var br = new System.Windows.Media.LinearGradientBrush((System.Windows.Media.Color)c(a), (System.Windows.Media.Color)c(b), 60);
+            br.Freeze(); return br;
+        }
+    }
     public string Initial => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
     public string StoreLabel => Store switch { Store.Steam => "STEAM", Store.Epic => "EPIC", Store.Riot => "RIOT", _ => "EIGENE" };
 
