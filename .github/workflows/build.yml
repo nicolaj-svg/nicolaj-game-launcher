@@ -1,0 +1,36 @@
+name: Windows-Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --release
+      - name: Bauen
+        run: cargo build --release
+      - name: Umbenennen
+        shell: pwsh
+        run: Copy-Item target\release\nicolaj-launcher.exe "Allet wat man brocht.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Allet-wat-man-brocht
+          path: Allet wat man brocht.exe
+      - name: Release (nur bei Tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Allet wat man brocht.exe
+          name: Allet wat man brocht ${{ github.ref_name }}

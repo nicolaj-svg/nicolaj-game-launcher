@@ -2,14 +2,22 @@
 
 > nicolaj▍ Launcher
 
-Ein Game-Launcher für alle Spiele an einem Ort – **Steam, Epic Games und Riot Games** (VALORANT, League of Legends, Legends of Runeterra) plus eigene `.exe`-Spiele. Geschrieben in **Rust** (egui), Optik angelehnt an moderne Client-Launcher: rahmenloses Fenster, Spielleiste links, großes Hero-Artwork, eckiger **SPIELEN**-Button. Branding: nicolaj (dunkel, Akzent `#6574ff`).
+Ein Game-Launcher für alle Spiele an einem Ort: **Steam, Epic Games und Riot Games** (VALORANT, League of Legends, Legends of Runeterra) plus eigene `.exe`-Spiele. Geschrieben in **Rust** (egui). Rahmenloses Fenster, Seitenleiste mit Bibliothek und Plattformen, großes Hero-Artwork und ein Cover-Raster. Branding: nicolaj (dunkel, Akzent `#6574ff`).
 
 ## Features
 - Findet installierte Spiele automatisch (Steam-Bibliotheken, Epic-Manifeste, Riot Client), ohne Duplikate
-- Hero-Artwork aus dem lokalen Steam-Cache, sonst vom Steam-CDN, mit Fallback-Kette; Farbverlauf für Spiele ohne Artwork
-- Ein Klick auf **SPIELEN** startet das Spiel über den jeweiligen Launcher
-- Tabs (Alle / Favoriten / Steam / Epic / Riot / Eigene), Suche, Favoriten, „Zuletzt gespielt“
-- Eigene Spiele per **+** hinzufügen
+- **Backup-Bilder:** Fehlt einem Spiel ein Cover oder Hintergrund, sucht der Launcher automatisch:
+  1. lokaler Steam-Cache → Steam-CDN → Steam-Store-API
+  2. für Epic, Riot und eigene Spiele: passendes Spiel im Steam-Store
+  3. **Google-Bildersuche** (Hochformat für Cover, Querformat für Hintergründe, SafeSearch an)
+  4. Bing, falls Google blockt
+  5. Farbverlauf mit Anfangsbuchstaben
+- Alle Bilder werden unter `%LocalAppData%\NicolajLauncher\cache` gespeichert und nur einmal geladen
+- Rechtsklick auf ein Spiel: anderes Cover/Hintergrundbild suchen, eigenes Bild wählen, umbenennen (der Name ist auch der Suchbegriff)
+- Ansichten: Alle Spiele, Favoriten, Zuletzt gespielt, pro Plattform; Sortierung A–Z oder nach letztem Start
+- Merkt sich, wann und wie oft ein Spiel gestartet wurde
+- Tastatur: `Strg+F` Suche, Pfeiltasten wählen, `Enter` startet, `F5` scannt neu, `Esc` leert die Suche
+- Einstellungen: Backup-Bilder an/aus, nach dem Start minimieren, Bild-Cache leeren
 - Einstellungen unter `%AppData%\NicolajLauncher\settings.json`
 
 ## Bauen
@@ -17,6 +25,10 @@ Ein Game-Launcher für alle Spiele an einem Ort – **Steam, Epic Games und Riot
 cargo build --release
 ```
 Voraussetzung: Rust (MSVC-Toolchain) unter Windows. Ergebnis: `target\release\nicolaj-launcher.exe`
+
+Jeder Push baut die exe automatisch über GitHub Actions (Tab **Actions** → Lauf → Artefakt *Allet-wat-man-brocht*). Ein Tag `v*` erstellt zusätzlich ein Release.
+
+Testmodus ohne installierte Spiele: `NICOLAJ_DEMO=1` setzen.
 
 ## Download
 Fertige `Allet wat man brocht.exe` unter [Releases](../../releases/latest).
