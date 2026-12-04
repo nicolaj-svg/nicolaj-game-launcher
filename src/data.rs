@@ -1,5 +1,4 @@
 use crate::imgs::Src;
-#[cfg(windows)]
 use crate::web;
 use crate::web::Kind;
 use serde::{Deserialize, Serialize};
@@ -199,6 +198,10 @@ impl Default for Settings {
 
 impl Settings {
     pub fn dir() -> PathBuf {
+        #[cfg(target_os = "macos")]
+        if let Some(h) = std::env::var_os("HOME") {
+            return PathBuf::from(h).join("Library/Application Support/NicolajLauncher");
+        }
         let base = std::env::var("APPDATA")
             .or_else(|_| std::env::var("XDG_CONFIG_HOME"))
             .or_else(|_| std::env::var("HOME").map(|h| format!("{h}/.config")))
@@ -320,7 +323,6 @@ fn demo() -> Vec<Game> {
 
 // ---------------------------------------------------------------- Steam
 
-#[cfg_attr(not(windows), allow(dead_code))]
 /// Liest "Playtime" (Minuten) und "LastPlayed" pro App aus Steams localconfig.vdf.
 pub fn vdf_app_stats(text: &str) -> (HashMap<String, u64>, HashMap<String, i64>) {
     let mut minutes = HashMap::new();
@@ -374,7 +376,6 @@ pub fn vdf_app_stats(text: &str) -> (HashMap<String, u64>, HashMap<String, i64>)
     (minutes, last)
 }
 
-#[cfg(windows)]
 fn find_local(cache: &Path, id: &str, file: &str) -> Option<String> {
     // neues Layout: librarycache/<id>/<hash>/<file>, altes: librarycache/<id>_<file>
     let old = cache.join(format!("{id}_{file}"));
@@ -396,20 +397,29 @@ fn find_local(cache: &Path, id: &str, file: &str) -> Option<String> {
     None
 }
 
-#[cfg(not(windows))]
-fn steam(_: &mut Scan) {}
-
 #[cfg(windows)]
+fn steam_root() -> Option<PathBuf> {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam").ok()?;
+    let root: String = key.get_value("SteamPath").ok()?;
+    Some(PathBuf::from(root.replace('/', "\\")))
+}
+
+#[cfg(target_os = "macos")]
+fn steam_root() -> Option<PathBuf> {
+    let p = PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/Steam");
+    p.is_dir().then_some(p)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn steam_root() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    [home.join(".local/share/Steam"), home.join(".steam/steam")].into_iter().find(|p| p.is_dir())
+}
+
 fn steam(scan: &mut Scan) {
     use regex::Regex;
-    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
-    let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam") else {
-        return;
-    };
-    let Ok(root): Result<String, _> = key.get_value("SteamPath") else {
-        return;
-    };
-    let root = PathBuf::from(root.replace('/', "\\"));
+    let Some(root) = steam_root() else { return };
 
     // Spielzeit aus dem zuletzt benutzten Steam-Konto
     let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
@@ -435,7 +445,8 @@ fn steam(scan: &mut Scan) {
     if let Ok(t) = std::fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")) {
         let re = Regex::new(r#""path"\s+"([^"]+)""#).unwrap();
         for c in re.captures_iter(&t) {
-            libs.push(PathBuf::from(c[1].replace("\\\\", "\\")).join("steamapps"));
+            let p = if cfg!(windows) { c[1].replace("\\\\", "\\") } else { c[1].to_string() };
+            libs.push(PathBuf::from(p).join("steamapps"));
         }
     }
     let mut seen_libs = HashSet::new();
@@ -444,7 +455,7 @@ fn steam(scan: &mut Scan) {
     let dir_re = Regex::new(r#""installdir"\s+"([^"]+)""#).unwrap();
     let cache = root.join("appcache").join("librarycache");
     for lib in libs {
-        let norm = lib.to_string_lossy().to_lowercase().trim_end_matches('\\').to_string();
+        let norm = lib.to_string_lossy().to_lowercase().trim_end_matches(['\\', '/']).to_string();
         if !seen_libs.insert(norm) {
             continue;
         }
@@ -488,10 +499,24 @@ fn steam(scan: &mut Scan) {
 // ---------------------------------------------------------------- Epic / Riot
 
 #[cfg(windows)]
+fn epic_manifests() -> Option<PathBuf> {
+    let pd = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
+    Some(Path::new(&pd).join("Epic").join("EpicGamesLauncher").join("Data").join("Manifests"))
+}
+
+#[cfg(target_os = "macos")]
+fn epic_manifests() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/Epic/EpicGamesLauncher/Data/Manifests"))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn epic_manifests() -> Option<PathBuf> {
+    None
+}
+
 fn epic() -> Vec<Game> {
     let mut out = Vec::new();
-    let pd = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
-    let dir = Path::new(&pd).join("Epic").join("EpicGamesLauncher").join("Data").join("Manifests");
+    let Some(dir) = epic_manifests() else { return out };
     let Ok(rd) = std::fs::read_dir(dir) else { return out };
     for e in rd.flatten() {
         if e.path().extension().map(|x| x != "item").unwrap_or(true) {
@@ -751,10 +776,6 @@ fn xbox() -> Vec<Game> {
 }
 
 #[cfg(not(windows))]
-fn epic() -> Vec<Game> {
-    vec![]
-}
-#[cfg(not(windows))]
 fn riot() -> Vec<Game> {
     vec![]
 }
@@ -790,6 +811,13 @@ pub fn launch(g: &Game) -> Result<(), String> {
         open_uri(&g.target)
     } else if g.target.starts_with("shell:") {
         open_uri(&g.target)
+    } else if cfg!(target_os = "macos") && g.target.trim_end_matches('/').ends_with(".app") {
+        let mut c = Command::new("open");
+        c.arg(&g.target);
+        if !g.args.is_empty() {
+            c.arg("--args").args(&g.args);
+        }
+        c.spawn().map(|_| ())
     } else {
         let mut c = Command::new(&g.target);
         c.args(&g.args);
@@ -816,7 +844,8 @@ pub fn open_uri(u: &str) -> std::io::Result<()> {
 
 #[cfg(not(windows))]
 pub fn open_uri(u: &str) -> std::io::Result<()> {
-    std::process::Command::new("xdg-open").arg(u).spawn().map(|_| ())
+    let cmd = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(cmd).arg(u).spawn().map(|_| ())
 }
 
 pub fn open_folder(dir: &str) -> std::io::Result<()> {
@@ -872,6 +901,15 @@ fn url_shortcut(target: &str) -> String {
     format!("[InternetShortcut]\r\nURL={target}\r\n")
 }
 
+/// Inhalt einer .webloc-Verknüpfung (macOS)
+#[cfg(any(target_os = "macos", test))]
+fn webloc(target: &str) -> String {
+    let t = target.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>URL</key>\n\t<string>{t}</string>\n</dict>\n</plist>\n"
+    )
+}
+
 /// Verknüpfung auf dem Desktop anlegen (.url für Links/Store-Apps, .lnk für Programme)
 pub fn desktop_shortcut(g: &Game) -> Result<String, String> {
     let file = safe_file_name(&g.name);
@@ -879,6 +917,16 @@ pub fn desktop_shortcut(g: &Game) -> Result<String, String> {
         return Err("ungültiger Name".into());
     }
     let desk = desktop_dir().ok_or("Desktop-Ordner nicht gefunden")?;
+    #[cfg(target_os = "macos")]
+    {
+        if g.target.contains("://") {
+            std::fs::write(desk.join(format!("{file}.webloc")), webloc(&g.target)).map_err(|e| e.to_string())?;
+        } else {
+            std::os::unix::fs::symlink(&g.target, desk.join(&file)).map_err(|e| e.to_string())?;
+        }
+        return Ok(file);
+    }
+    #[allow(unreachable_code)]
     if g.target.contains("://") || g.target.starts_with("shell:") {
         std::fs::write(desk.join(format!("{file}.url")), url_shortcut(&g.target)).map_err(|e| e.to_string())?;
         return Ok(file);
@@ -930,6 +978,7 @@ mod tests {
         assert_eq!(safe_file_name("Halo: MCC?"), "Halo MCC");
         assert_eq!(safe_file_name(" Spiel. "), "Spiel");
         assert_eq!(url_shortcut("steam://rungameid/730"), "[InternetShortcut]\r\nURL=steam://rungameid/730\r\n");
+        assert!(webloc("a://b?x=1&y=2").contains("<string>a://b?x=1&amp;y=2</string>"));
     }
 
     #[test]
