@@ -425,7 +425,8 @@ impl App {
     }
 
     fn add_custom(&mut self, ctx: &egui::Context) {
-        if let Some(p) = rfd::FileDialog::new().add_filter("Programme", &["exe"]).set_title("Spiel auswählen").pick_file() {
+        let ext: &[&str] = if cfg!(target_os = "macos") { &["app"] } else { &["exe"] };
+        if let Some(p) = rfd::FileDialog::new().add_filter("Programme", ext).set_title("Spiel auswählen").pick_file() {
             let name = web::clean_name(&p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
             let exe = p.to_string_lossy().to_string();
             if !self.settings.custom.iter().any(|c| c.exe == exe) {
@@ -651,10 +652,23 @@ fn setup_style(ctx: &egui::Context) {
         }
         false
     };
-    let r = load("r", &["C:\\Windows\\Fonts\\segoeui.ttf", "/usr/share/fonts/opentype/inter/Inter-Regular.otf"]);
-    let s = load("s", &["C:\\Windows\\Fonts\\seguisb.ttf", "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf"]);
-    let b = load("b", &["C:\\Windows\\Fonts\\segoeuib.ttf", "/usr/share/fonts/opentype/inter/Inter-Bold.otf"]);
-    let sym = load("sym", &["C:\\Windows\\Fonts\\seguisym.ttf"]);
+    let r = load(
+        "r",
+        &["C:\\Windows\\Fonts\\segoeui.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf", "/usr/share/fonts/opentype/inter/Inter-Regular.otf"],
+    );
+    let s = load(
+        "s",
+        &[
+            "C:\\Windows\\Fonts\\seguisb.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf",
+        ],
+    );
+    let b = load(
+        "b",
+        &["C:\\Windows\\Fonts\\segoeuib.ttf", "/System/Library/Fonts/Supplemental/Arial Black.ttf", "/usr/share/fonts/opentype/inter/Inter-Bold.otf"],
+    );
+    let sym = load("sym", &["C:\\Windows\\Fonts\\seguisym.ttf", "/System/Library/Fonts/Apple Symbols.ttf"]);
     let base = fonts.families[&FontFamily::Proportional].clone();
     let fam = |first: &[(&str, bool)]| -> Vec<String> {
         let mut v: Vec<String> = first.iter().filter(|(_, ok)| *ok).map(|(n, _)| n.to_string()).collect();
@@ -2093,12 +2107,19 @@ impl App {
                     row(ui, "Farbe aus dem Cover", "SPIELEN-Knopf und Auswahl übernehmen die Hauptfarbe des Spielbilds.", &mut |ui| {
                         toggle(ui, &mut s.cover_colors);
                     });
-                    row(ui, "Mit Windows starten", "Startet unsichtbar im Tray. Spielzeit wird so immer gemessen.", &mut |ui| {
-                        toggle(ui, &mut s.autostart);
-                    });
-                    row(ui, "Beim Schließen in den Tray", "Das X versteckt den Launcher nur. Öffnen per Tray-Icon oder Strg+Alt+G.", &mut |ui| {
-                        toggle(ui, &mut s.close_to_tray);
-                    });
+                    if cfg!(windows) {
+                        row(ui, "Mit Windows starten", "Startet unsichtbar im Tray. Spielzeit wird so immer gemessen.", &mut |ui| {
+                            toggle(ui, &mut s.autostart);
+                        });
+                        row(
+                            ui,
+                            "Beim Schließen in den Tray",
+                            "Das X versteckt den Launcher nur. Öffnen per Tray-Icon oder Strg+Alt+G.",
+                            &mut |ui| {
+                                toggle(ui, &mut s.close_to_tray);
+                            },
+                        );
+                    }
                     row(ui, "Nach dem Spielstart minimieren", "Der Launcher geht in die Taskleiste, sobald ein Spiel startet.", &mut |ui| {
                         toggle(ui, &mut s.minimize_on_launch);
                     });
