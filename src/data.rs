@@ -702,25 +702,45 @@ fn battlenet() -> Vec<Game> {
     out
 }
 
+/// "Name_1.2.3.0_x64__8wekyb3d8bbwe" → "Name_8wekyb3d8bbwe"
+#[cfg(any(windows, test))]
+fn family_from_full(full: &str) -> Option<String> {
+    let parts: Vec<&str> = full.split('_').collect();
+    (parts.len() >= 5 && !parts[0].is_empty() && !parts[parts.len() - 1].is_empty()).then(|| format!("{}_{}", parts[0], parts[parts.len() - 1]))
+}
+
+/// Xbox/Game-Pass-Spiele: installierte App-Pakete stehen in der Registry, Spiele haben eine MicrosoftGame.config
 #[cfg(windows)]
 fn xbox() -> Vec<Game> {
-    let script = r#"$r = @(Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -eq 'Store' -and $_.InstallLocation -and (Test-Path (Join-Path $_.InstallLocation 'MicrosoftGame.config')) } | ForEach-Object { $m = Get-AppxPackageManifest $_; $a = @($m.Package.Applications.Application)[0]; [PSCustomObject]@{ Name = [string]$m.Package.Properties.DisplayName; Family = $_.PackageFamilyName; App = [string]$a.Id; Dir = $_.InstallLocation } }); ConvertTo-Json -InputObject $r -Compress"#;
-    let Some(out) = powershell(script) else { return vec![] };
-    let Ok(j) = serde_json::from_str::<serde_json::Value>(out.trim()) else { return vec![] };
-    let re = regex::Regex::new(r#"DefaultDisplayName="([^"]+)""#).unwrap();
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    const PKGS: &str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+    let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(PKGS) else { return vec![] };
+    let name_re = regex::Regex::new(r#"DefaultDisplayName="([^"]+)""#).unwrap();
+    let app_re = regex::Regex::new(r#"<Application\s[^>]*?Id="([^"]+)""#).unwrap();
+    let disp_re = regex::Regex::new(r"<DisplayName>([^<]+)</DisplayName>").unwrap();
+    let mut seen = HashSet::new();
     let mut games = Vec::new();
-    for it in j.as_array().cloned().unwrap_or_default() {
-        let s = |k: &str| it.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let (fam, app, dir) = (s("Family"), s("App"), s("Dir"));
-        if fam.is_empty() || app.is_empty() {
+    for full in k.enum_keys().flatten() {
+        let Ok(e) = k.open_subkey(&full) else { continue };
+        let dir = e.get_value::<String, _>("PackageRootFolder").unwrap_or_default();
+        if dir.is_empty() {
             continue;
         }
-        let cfg = std::fs::read_to_string(Path::new(&dir).join("MicrosoftGame.config")).unwrap_or_default();
-        let mut name = re.captures(&cfg).map(|c| c[1].to_string()).unwrap_or_default();
+        let Ok(cfg) = std::fs::read_to_string(Path::new(&dir).join("MicrosoftGame.config")) else { continue };
+        let Some(fam) = family_from_full(&full) else { continue };
+        if !seen.insert(fam.clone()) {
+            continue;
+        }
+        let manifest = std::fs::read_to_string(Path::new(&dir).join("AppxManifest.xml")).unwrap_or_default();
+        let Some(app) = app_re.captures(&manifest).map(|c| c[1].to_string()) else { continue };
+        let mut name = name_re.captures(&cfg).map(|c| c[1].to_string()).unwrap_or_default();
         if name.is_empty() || name.starts_with("ms-resource") {
-            name = s("Name");
+            name = disp_re.captures(&manifest).map(|c| c[1].trim().to_string()).unwrap_or_default();
         }
         if name.is_empty() || name.starts_with("ms-resource") {
+            name = e.get_value::<String, _>("DisplayName").unwrap_or_default();
+        }
+        if name.is_empty() || name.starts_with("ms-resource") || name.starts_with('@') {
             continue;
         }
         let mut g = Game::new(format!("xbox:{fam}"), name, Store::Xbox, format!("shell:AppsFolder\\{fam}!{app}"));
@@ -761,34 +781,6 @@ fn xbox() -> Vec<Game> {
 
 // ---------------------------------------------------------------- Aktionen
 
-fn b64(data: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut o = String::new();
-    for c in data.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        o.push(T[(n >> 18) as usize & 63] as char);
-        o.push(T[(n >> 12) as usize & 63] as char);
-        o.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        o.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
-    }
-    o
-}
-
-/// PowerShell unsichtbar ausführen (Skript als -EncodedCommand, keine Quoting-Probleme)
-pub fn powershell(script: &str) -> Option<String> {
-    use std::process::Command;
-    let utf16: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
-    let mut c = Command::new("powershell");
-    c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &b64(&utf16)]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let out = c.output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).to_string())
-}
-
 pub fn launch(g: &Game) -> Result<(), String> {
     use std::process::Command;
     if g.target.is_empty() {
@@ -797,7 +789,7 @@ pub fn launch(g: &Game) -> Result<(), String> {
     let r = if g.target.contains("://") {
         open_uri(&g.target)
     } else if g.target.starts_with("shell:") {
-        Command::new("explorer.exe").arg(&g.target).spawn().map(|_| ())
+        open_uri(&g.target)
     } else {
         let mut c = Command::new(&g.target);
         c.args(&g.args);
@@ -811,20 +803,24 @@ pub fn launch(g: &Game) -> Result<(), String> {
     r.map_err(|e| e.to_string())
 }
 
+/// Link, shell:-Ziel oder Ordner mit dem Standardprogramm öffnen (ShellExecuteW, kein Hilfsprozess)
+#[cfg(windows)]
 pub fn open_uri(u: &str) -> std::io::Result<()> {
-    use std::process::Command;
-    #[cfg(windows)]
-    let r = Command::new("rundll32").args(["url.dll,FileProtocolHandler", u]).spawn();
-    #[cfg(not(windows))]
-    let r = Command::new("xdg-open").arg(u).spawn();
-    r.map(|_| ())
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let w = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (op, file) = (w("open"), w(u));
+    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
+    if r as isize > 32 { Ok(()) } else { Err(std::io::Error::other(format!("ShellExecute-Fehler {}", r as isize))) }
+}
+
+#[cfg(not(windows))]
+pub fn open_uri(u: &str) -> std::io::Result<()> {
+    std::process::Command::new("xdg-open").arg(u).spawn().map(|_| ())
 }
 
 pub fn open_folder(dir: &str) -> std::io::Result<()> {
-    #[cfg(windows)]
-    return std::process::Command::new("explorer.exe").arg(dir).spawn().map(|_| ());
-    #[cfg(not(windows))]
-    return open_uri(dir);
+    open_uri(dir)
 }
 
 /// Shop-/Infoseite des Spiels
@@ -847,33 +843,66 @@ pub fn store_page(g: &Game) -> Option<String> {
     })
 }
 
-/// Verknüpfung auf dem Desktop anlegen (.url für Links, .lnk für Programme)
+#[cfg(windows)]
+fn desktop_dir() -> Option<PathBuf> {
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath};
+    let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
+    let hr = unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, 0, std::ptr::null_mut(), &mut p) };
+    if hr != 0 || p.is_null() {
+        return std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Desktop"));
+    }
+    let len = (0..).take_while(|&i| unsafe { *p.add(i) } != 0).count();
+    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, len) });
+    unsafe { CoTaskMemFree(p as _) };
+    Some(PathBuf::from(s))
+}
+
+#[cfg(not(windows))]
+fn desktop_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Desktop"))
+}
+
+fn safe_file_name(name: &str) -> String {
+    name.chars().filter(|c| !"<>:\"/\\|?*".contains(*c) && !c.is_control()).collect::<String>().trim().trim_end_matches('.').to_string()
+}
+
+/// Inhalt einer .url-Verknüpfung (Links und shell:-Ziele)
+fn url_shortcut(target: &str) -> String {
+    format!("[InternetShortcut]\r\nURL={target}\r\n")
+}
+
+/// Verknüpfung auf dem Desktop anlegen (.url für Links/Store-Apps, .lnk für Programme)
 pub fn desktop_shortcut(g: &Game) -> Result<String, String> {
-    let q = |s: &str| s.replace('\'', "''");
-    let file: String = g.name.chars().filter(|c| !"<>:\"/\\|?*".contains(*c)).collect();
-    let file = file.trim().to_string();
-    let script = if g.target.contains("://") {
-        format!(
-            "$ws = New-Object -ComObject WScript.Shell; $d = [Environment]::GetFolderPath('Desktop'); $s = $ws.CreateShortcut((Join-Path $d '{}.url')); $s.TargetPath = '{}'; $s.Save()",
-            q(&file),
-            q(&g.target)
-        )
-    } else {
-        let (target, args) = if g.target.starts_with("shell:") {
-            ("explorer.exe".to_string(), g.target.clone())
-        } else {
-            (g.target.clone(), g.args.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" "))
-        };
-        let wd = Path::new(&target).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
-        format!(
-            "$ws = New-Object -ComObject WScript.Shell; $d = [Environment]::GetFolderPath('Desktop'); $s = $ws.CreateShortcut((Join-Path $d '{}.lnk')); $s.TargetPath = '{}'; $s.Arguments = '{}'; $s.WorkingDirectory = '{}'; $s.Save()",
-            q(&file),
-            q(&target),
-            q(&args),
-            q(&wd)
-        )
-    };
-    powershell(&script).map(|_| file).ok_or_else(|| "PowerShell-Fehler".into())
+    let file = safe_file_name(&g.name);
+    if file.is_empty() {
+        return Err("ungültiger Name".into());
+    }
+    let desk = desktop_dir().ok_or("Desktop-Ordner nicht gefunden")?;
+    if g.target.contains("://") || g.target.starts_with("shell:") {
+        std::fs::write(desk.join(format!("{file}.url")), url_shortcut(&g.target)).map_err(|e| e.to_string())?;
+        return Ok(file);
+    }
+    write_lnk(g, &desk.join(format!("{file}.lnk")))?;
+    Ok(file)
+}
+
+#[cfg(windows)]
+fn write_lnk(g: &Game, path: &Path) -> Result<(), String> {
+    let mut sl = mslnk::ShellLink::new(&g.target).map_err(|e| e.to_string())?;
+    let args = g.args.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" ");
+    if !args.is_empty() {
+        sl.set_arguments(Some(args));
+    }
+    if let Some(d) = Path::new(&g.target).parent() {
+        sl.set_working_dir(Some(d.to_string_lossy().to_string()));
+    }
+    sl.create_lnk(path).map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn write_lnk(_: &Game, _: &Path) -> Result<(), String> {
+    Err("nur unter Windows".into())
 }
 
 #[cfg(test)]
@@ -891,10 +920,16 @@ mod tests {
     }
 
     #[test]
-    fn b64_works() {
-        assert_eq!(b64(b"Man"), "TWFu");
-        assert_eq!(b64(b"Ma"), "TWE=");
-        assert_eq!(b64(b"M"), "TQ==");
+    fn xbox_family() {
+        assert_eq!(family_from_full("Microsoft.624F8B84B80_1.0.12.0_x64__8wekyb3d8bbwe").as_deref(), Some("Microsoft.624F8B84B80_8wekyb3d8bbwe"));
+        assert_eq!(family_from_full("kaputt"), None);
+    }
+
+    #[test]
+    fn shortcut_helpers() {
+        assert_eq!(safe_file_name("Halo: MCC?"), "Halo MCC");
+        assert_eq!(safe_file_name(" Spiel. "), "Spiel");
+        assert_eq!(url_shortcut("steam://rungameid/730"), "[InternetShortcut]\r\nURL=steam://rungameid/730\r\n");
     }
 
     #[test]

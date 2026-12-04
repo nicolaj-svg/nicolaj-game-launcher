@@ -97,7 +97,6 @@ enum Upd {
     Checking,
     UpToDate,
     Available(update::Release),
-    Installing,
     Failed(String),
 }
 
@@ -307,18 +306,12 @@ impl App {
         });
     }
 
+    /// Öffnet die Release-Seite, dort liegt die neue exe zum Herunterladen
     fn install_update(&mut self, ctx: &egui::Context) {
         let Upd::Available(r) = &self.upd else { return };
-        let r = r.clone();
-        self.settings.save();
-        self.upd = Upd::Installing;
-        let (tx, ctx) = (self.upd_tx.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            if let Err(e) = update::install(&r) {
-                let _ = tx.send(Upd::Failed(e));
-                ctx.request_repaint();
-            }
-        });
+        if let Err(e) = data::open_uri(&r.page) {
+            self.toast(ctx, format!("Release-Seite konnte nicht geöffnet werden: {e}"), true);
+        }
     }
 
     fn mark_dirty(&mut self, now: f64) {
@@ -1262,7 +1255,7 @@ impl App {
 
             // unten: Update-Hinweis + Knöpfe
             let bottom_top = full.bottom() - 16.0 - 38.0 * 3.0;
-            let show_banner = matches!(self.upd, Upd::Available(_) | Upd::Installing);
+            let show_banner = matches!(self.upd, Upd::Available(_));
             let banner_h = if show_banner { 62.0 } else { 0.0 };
             if show_banner {
                 let br = Rect::from_min_size(pos2(full.left() + 12.0, bottom_top - 12.0 - banner_h + 4.0), vec2(full.width() - 24.0, banner_h - 8.0));
@@ -1272,14 +1265,14 @@ impl App {
                 p.rect_stroke(br, CornerRadius::same(8), Stroke::new(1.0, ACCENT.gamma_multiply(0.6)), StrokeKind::Inside);
                 icon(&p, Icon::Download, pos2(br.left() + 22.0, br.center().y), 16.0, ACCENT_HI);
                 let (t1, t2) = match &self.upd {
-                    Upd::Available(r) => (format!("Update v{}", r.version), "Klicken zum Installieren".to_string()),
-                    _ => ("Update wird geladen …".to_string(), "Der Launcher startet gleich neu".to_string()),
+                    Upd::Available(r) => (format!("Update v{}", r.version), "Klicken zum Herunterladen".to_string()),
+                    _ => (String::new(), String::new()),
                 };
                 p.text(pos2(br.left() + 42.0, br.center().y - 9.0), Align2::LEFT_CENTER, t1, semi(13.5), TEXT);
                 p.text(pos2(br.left() + 42.0, br.center().y + 10.0), Align2::LEFT_CENTER, t2, reg(12.0), MUTED);
                 let notes = match &self.upd {
                     Upd::Available(r) if !r.notes.trim().is_empty() => r.notes.chars().take(600).collect::<String>(),
-                    _ => "Neue Version installieren".to_string(),
+                    _ => "Neue Version herunterladen".to_string(),
                 };
                 if resp.on_hover_text(notes).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     self.install_update(&ctx);
@@ -2063,7 +2056,6 @@ impl App {
                 Upd::Checking => "Suche nach Updates …".into(),
                 Upd::UpToDate => format!("v{VERSION} ist aktuell"),
                 Upd::Available(r) => format!("v{} ist verfügbar", r.version),
-                Upd::Installing => "Update wird installiert …".into(),
                 Upd::Failed(e) => format!("Prüfung fehlgeschlagen: {e}"),
             };
             let can_install = matches!(self.upd, Upd::Available(_));
@@ -2120,7 +2112,7 @@ impl App {
                         }
                         if can_install {
                             let (r2, _) = ui.allocate_exact_size(vec2(150.0, 34.0), Sense::hover());
-                            if button(ui, r2, Id::unique("set_install"), "INSTALLIEREN", Some(Icon::Download), Some(ACCENT), 12.0).clicked() {
+                            if button(ui, r2, Id::unique("set_install"), "HERUNTERLADEN", Some(Icon::Download), Some(ACCENT), 12.0).clicked() {
                                 install = true;
                             }
                         }

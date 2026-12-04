@@ -1,7 +1,7 @@
-//! Auto-Update über GitHub-Releases: neueste Version prüfen, exe herunterladen,
-//! laufende exe umbenennen (geht unter Windows), neue an ihre Stelle legen, neu starten.
+//! Update-Prüfung über GitHub-Releases. Der Launcher lädt und ersetzt sich bewusst
+//! nicht selbst (das sieht für Virenscanner wie ein Dropper aus), sondern öffnet die
+//! Release-Seite im Browser.
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 /// Repo mit den Releases. Muss öffentlich sein (oder ein öffentliches Release-Repo).
@@ -10,7 +10,7 @@ pub const REPO: &str = "nicolaj-svg/nicolaj-game-launcher";
 #[derive(Clone, Debug)]
 pub struct Release {
     pub version: String,
-    pub url: String,
+    pub page: String,
     pub notes: String,
 }
 
@@ -53,59 +53,27 @@ pub fn check(current: &str) -> Check {
     if !is_newer(&tag, current) {
         return Check::UpToDate;
     }
-    let asset = j
+    let has_exe = j
         .get("assets")
         .and_then(|a| a.as_array())
-        .and_then(|a| a.iter().find(|x| x.get("name").and_then(|n| n.as_str()).is_some_and(|n| n.to_lowercase().ends_with(".exe"))))
-        .and_then(|x| x.get("browser_download_url"))
-        .and_then(|u| u.as_str());
-    match asset {
-        Some(u) => Check::Available(Release {
-            version: tag.trim_start_matches('v').to_string(),
-            url: u.to_string(),
-            notes: j.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-        }),
-        None => Check::Failed("Release ohne exe".into()),
+        .is_some_and(|a| a.iter().any(|x| x.get("name").and_then(|n| n.as_str()).is_some_and(|n| n.to_lowercase().ends_with(".exe"))));
+    if !has_exe {
+        return Check::Failed("Release ohne exe".into());
     }
+    let page = j.get("html_url").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| format!("https://github.com/{REPO}/releases/latest"));
+    Check::Available(Release {
+        version: tag.trim_start_matches('v').to_string(),
+        page,
+        notes: j.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+    })
 }
 
-fn old_path() -> Option<PathBuf> {
-    std::env::current_exe().ok().map(|p| p.with_extension("old.exe"))
-}
-
-/// Reste eines früheren Updates entfernen
+/// Reste eines Updates aus älteren Versionen (Selbst-Austausch) entfernen
 pub fn cleanup() {
-    if let Some(p) = old_path() {
-        let _ = std::fs::remove_file(p);
+    if let Ok(p) = std::env::current_exe() {
+        let _ = std::fs::remove_file(p.with_extension("old.exe"));
+        let _ = std::fs::remove_file(p.with_extension("new.exe"));
     }
-}
-
-/// Lädt die neue Version, tauscht die exe aus und startet neu. Kehrt nur bei Fehlern zurück.
-pub fn install(r: &Release) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let bytes = agent()
-        .get(&r.url)
-        .call()
-        .map_err(|e| format!("Download fehlgeschlagen: {e}"))?
-        .body_mut()
-        .with_config()
-        .limit(200 * 1024 * 1024)
-        .read_to_vec()
-        .map_err(|e| e.to_string())?;
-    if bytes.len() < 1024 * 1024 || &bytes[..2] != b"MZ" {
-        return Err("Download ist keine gültige exe".into());
-    }
-    let new = exe.with_extension("new.exe");
-    std::fs::write(&new, &bytes).map_err(|e| e.to_string())?;
-    let old = old_path().ok_or("Pfad unbekannt")?;
-    let _ = std::fs::remove_file(&old);
-    std::fs::rename(&exe, &old).map_err(|e| format!("Umbenennen fehlgeschlagen: {e}"))?;
-    if let Err(e) = std::fs::rename(&new, &exe) {
-        let _ = std::fs::rename(&old, &exe);
-        return Err(format!("Austausch fehlgeschlagen: {e}"));
-    }
-    std::process::Command::new(&exe).spawn().map_err(|e| e.to_string())?;
-    std::process::exit(0);
 }
 
 #[cfg(test)]
